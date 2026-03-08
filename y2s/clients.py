@@ -4,6 +4,7 @@ import os
 import spotipy
 from spotipy.oauth2 import SpotifyOAuth
 from yandex_music import Client as YandexClient
+from yandex_music.artist.artist import Artist as _YMArtist
 
 from y2s.config import (
     CACHE_DIR,
@@ -18,19 +19,35 @@ from y2s.logger import console, log_error_with_id
 
 logger = logging.getLogger(__name__)
 
+# Monkey-patch: some Yandex API responses omit artist 'id', crashing Artist.de_json().
+_original_artist_de_json = _YMArtist.de_json.__func__
+
+
+@classmethod
+def _patched_artist_de_json(cls, data, client):
+    if isinstance(data, dict) and "id" not in data:
+        data["id"] = 0
+    return _original_artist_de_json(cls, data, client)
+
+
+_YMArtist.de_json = _patched_artist_de_json
+
 _spotify: spotipy.Spotify | None = None
 _yandex: YandexClient | None = None
 
 
 def _create_spotify_client() -> spotipy.Spotify:
     os.makedirs(CACHE_DIR, exist_ok=True)
-    sp = spotipy.Spotify(auth_manager=SpotifyOAuth(
-        client_id=SPOTIFY_CLIENT_ID,
-        client_secret=SPOTIFY_CLIENT_SECRET,
-        redirect_uri=SPOTIFY_REDIRECT_URI,
-        scope=SPOTIFY_SCOPES,
-        cache_path=os.path.join(CACHE_DIR, ".spotify_token"),
-    ))
+    sp = spotipy.Spotify(
+        auth_manager=SpotifyOAuth(
+            client_id=SPOTIFY_CLIENT_ID,
+            client_secret=SPOTIFY_CLIENT_SECRET,
+            redirect_uri=SPOTIFY_REDIRECT_URI,
+            scope=SPOTIFY_SCOPES,
+            cache_path=os.path.join(CACHE_DIR, ".spotify_token"),
+        ),
+        retries=0,  # We handle retries ourselves in rate_limiter
+    )
     user = sp.current_user()
     display_name = user["display_name"]
     logger.info("Spotify authenticated as %s", display_name)

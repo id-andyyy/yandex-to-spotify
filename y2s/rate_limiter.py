@@ -27,6 +27,7 @@ _current_delays: dict[str, float] = dict(_BASE_DELAYS)
 _last_call: dict[str, float] = {}
 
 MAX_RETRIES = 3
+MAX_RETRY_AFTER = 30  # Cap Retry-After to 30 seconds
 
 
 def _wait(category: str) -> None:
@@ -51,10 +52,11 @@ def spotify_call(category: str, fn, *args, **kwargs):
             return result
         except SpotifyException as e:
             if e.http_status == 429:
-                retry_after = int(e.headers.get("Retry-After", 5)) + 2
+                raw_retry = int(e.headers.get("Retry-After", 5))
+                retry_after = min(raw_retry, MAX_RETRY_AFTER)
                 logger.warning(
-                    "Rate limited on %s (attempt %d/%d), waiting %ds",
-                    category, attempt, MAX_RETRIES, retry_after,
+                    "Rate limited on %s (attempt %d/%d), Retry-After=%ds, waiting %ds",
+                    category, attempt, MAX_RETRIES, raw_retry, retry_after,
                 )
                 console.print(
                     f"  [yellow]Лимит запросов![/] Ожидание {retry_after}с "
