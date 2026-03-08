@@ -16,17 +16,28 @@ _EXTRA_RE = re.compile(r"\s*[\(\[][^\)\]]*(?:deluxe|edition|bonus|expanded|anniv
 _PUNCT_RE = re.compile(r"[^\w\s]")
 
 
-def _normalize(text: str) -> str:
+def _clean(text: str) -> str:
+    """Strip tags and punctuation, but keep original script."""
     text = _FEAT_RE.sub("", text)
     text = _REMASTER_RE.sub("", text)
     text = _EXTRA_RE.sub("", text)
     text = _PUNCT_RE.sub("", text)
-    text = unidecode(text)
     return text.lower().strip()
 
 
 def _compare(a: str, b: str) -> float:
-    return fuzz.token_sort_ratio(_normalize(a), _normalize(b))
+    """Compare two strings, trying both original and transliterated forms."""
+    a_clean = _clean(a)
+    b_clean = _clean(b)
+    a_latin = unidecode(a_clean)
+    b_latin = unidecode(b_clean)
+    # Try all combinations of sort/set ratio and original/transliterated
+    candidates = [(a_clean, b_clean), (a_latin, b_latin), (a_latin, b_clean), (a_clean, b_latin)]
+    return max(
+        score
+        for x, y in candidates
+        for score in (fuzz.token_sort_ratio(x, y), fuzz.token_set_ratio(x, y))
+    )
 
 
 def score_match(yandex: UnifiedTrack, spotify: UnifiedTrack) -> MatchResult:
