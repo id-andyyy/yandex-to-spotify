@@ -323,6 +323,7 @@ def run() -> None:
     progress_entries: list[dict] = []
     if start_from > 0:
         progress_entries = cache.load_match_progress(kind) or []
+    interrupted = False
 
     try:
         for i in range(start_from, len(playlist_info.tracks)):
@@ -338,7 +339,7 @@ def run() -> None:
                 progress_entries.append({"index": i, "spotify_id": spotify_id})
                 cache.save_match_progress(kind, progress_entries)
             except KeyboardInterrupt:
-                console.print("\n[yellow]Прервано! Продолжаю с найденными треками...[/]")
+                interrupted = True
                 break
             except Exception as e:
                 log_error_with_id(
@@ -349,7 +350,15 @@ def run() -> None:
                 progress_entries.append({"index": i, "spotify_id": None})
                 cache.save_match_progress(kind, progress_entries)
     except KeyboardInterrupt:
-        console.print("\n[yellow]Прервано![/]")
+        interrupted = True
+
+    if interrupted:
+        done = len(progress_entries) + start_from
+        console.print(
+            f"\n[yellow]Прервано![/] Прогресс сохранён: {done}/{playlist_info.track_count}. "
+            "Запустите снова для продолжения."
+        )
+        return
 
     # Step 5: Create playlist and add tracks
     if not added_ids:
