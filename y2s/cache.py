@@ -23,10 +23,6 @@ def _cover_path(kind: str | int) -> str:
     return os.path.join(CACHE_DIR, "covers", f"yandex_{kind}.jpg")
 
 
-def _progress_path(playlist_id: str) -> str:
-    return os.path.join(CACHE_DIR, f"like_progress_{playlist_id}.json")
-
-
 def has_cached_playlist(kind: str | int) -> bool:
     path = _playlist_path(kind)
     exists = os.path.exists(path)
@@ -75,36 +71,6 @@ def get_cover_path(kind: str | int) -> str | None:
     return path if os.path.exists(path) else None
 
 
-def save_like_progress(playlist_id: str, index: int, total: int) -> None:
-    try:
-        _ensure_dirs()
-        with open(_progress_path(playlist_id), "w") as f:
-            json.dump({"last_done": index, "total": total}, f)
-    except OSError as exc:
-        raise CacheError(f"Failed to save like progress for {playlist_id}") from exc
-
-
-def load_like_progress(playlist_id: str) -> int:
-    path = _progress_path(playlist_id)
-    if os.path.exists(path):
-        try:
-            with open(path) as f:
-                return json.load(f).get("last_done", 0)
-        except (OSError, json.JSONDecodeError):
-            logger.warning("Corrupted progress file %s, starting from 0", path)
-            return 0
-    return 0
-
-
-def clear_like_progress(playlist_id: str) -> None:
-    path = _progress_path(playlist_id)
-    if os.path.exists(path):
-        try:
-            os.remove(path)
-        except OSError:
-            logger.warning("Could not remove progress file %s", path)
-
-
 # --- Copy playlist matching progress ---
 
 def _match_progress_path(kind: str | int) -> str:
@@ -141,3 +107,88 @@ def clear_match_progress(kind: str | int) -> None:
             os.remove(path)
         except OSError:
             logger.warning("Could not remove match progress file %s", path)
+
+
+# --- Yandex liked tracks cache ---
+
+def _liked_tracks_path() -> str:
+    return os.path.join(CACHE_DIR, "yandex_liked_tracks.json")
+
+
+def has_cached_liked_tracks() -> bool:
+    path = _liked_tracks_path()
+    exists = os.path.exists(path)
+    logger.debug("Liked tracks cache %s (%s)", "hit" if exists else "miss", path)
+    return exists
+
+
+def save_liked_tracks(tracks: list[UnifiedTrack]) -> None:
+    path = _liked_tracks_path()
+    try:
+        _ensure_dirs()
+        data = [asdict(t) for t in tracks]
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        logger.debug("Saved %d liked tracks to %s", len(tracks), path)
+    except OSError as exc:
+        raise CacheError("Failed to save liked tracks cache") from exc
+
+
+def load_liked_tracks() -> list[UnifiedTrack]:
+    path = _liked_tracks_path()
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        tracks = [UnifiedTrack(**t) for t in data]
+        logger.debug("Loaded %d liked tracks from %s", len(tracks), path)
+        return tracks
+    except (OSError, json.JSONDecodeError, TypeError) as exc:
+        raise CacheError("Failed to load liked tracks cache") from exc
+
+
+def clear_liked_tracks_cache() -> None:
+    path = _liked_tracks_path()
+    if os.path.exists(path):
+        try:
+            os.remove(path)
+        except OSError:
+            logger.warning("Could not remove liked tracks cache %s", path)
+
+
+# --- Likes progress (unified matching + liking cache) ---
+
+def _likes_progress_path() -> str:
+    return os.path.join(CACHE_DIR, "liked_tracks_progress.json")
+
+
+def save_likes_progress(entries: list[dict]) -> None:
+    path = _likes_progress_path()
+    tmp_path = path + ".tmp"
+    try:
+        _ensure_dirs()
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(entries, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, path)
+    except OSError as exc:
+        raise CacheError("Failed to save likes progress") from exc
+
+
+def load_likes_progress() -> list[dict] | None:
+    path = _likes_progress_path()
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, json.JSONDecodeError):
+        logger.warning("Corrupted likes progress file %s", path)
+        return None
+
+
+def clear_likes_progress() -> None:
+    path = _likes_progress_path()
+    if os.path.exists(path):
+        try:
+            os.remove(path)
+        except OSError:
+            logger.warning("Could not remove likes progress file %s", path)

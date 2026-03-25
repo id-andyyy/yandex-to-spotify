@@ -2,6 +2,7 @@ import logging
 import os
 
 import spotipy
+from spotipy.exceptions import SpotifyException
 from spotipy.oauth2 import SpotifyOAuth
 from yandex_music import Client as YandexClient
 from yandex_music.artist.artist import Artist as _YMArtist
@@ -91,8 +92,21 @@ def get_playlist_items(sp: spotipy.Spotify, playlist_id: str, offset: int = 0, l
     return sp._get(f"playlists/{playlist_id}/items", offset=offset, limit=limit)
 
 
-def save_to_library(sp: spotipy.Spotify, uris: list[str]):
-    sp._put("me/library", payload={"uris": uris})
+def save_to_library(sp: spotipy.Spotify, track_ids: list[str]):
+    import time
+    sp.current_user_saved_tracks_add(track_ids)
+    # Spotify may need a moment to persist — verify with retries
+    for attempt in range(3):
+        time.sleep(0.5)
+        result = sp.current_user_saved_tracks_contains(track_ids)
+        failed = [tid for tid, ok in zip(track_ids, result) if not ok]
+        if not failed:
+            return
+    raise SpotifyException(
+        http_status=200,
+        code=-1,
+        msg=f"Tracks not saved after 3 checks: {', '.join(failed)}",
+    )
 
 
 def get_yandex() -> YandexClient:

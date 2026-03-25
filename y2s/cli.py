@@ -35,7 +35,7 @@ def main() -> None:
             "Что будем делать?",
             choices=[
                 "Скопировать плейлист (Yandex -> Spotify)",
-                "Лайкнуть треки из плейлиста Spotify",
+                "Перенести лайки (Yandex -> Spotify)",
                 "Выход",
             ],
         ).ask()
@@ -50,7 +50,7 @@ def main() -> None:
             from y2s.features.copy_playlist import run
             run()
 
-        elif action.startswith("Лайкнуть"):
+        elif action.startswith("Перенести"):
             from y2s.features.like_tracks import run
             run()
 

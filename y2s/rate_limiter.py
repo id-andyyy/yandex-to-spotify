@@ -6,6 +6,7 @@ from spotipy.exceptions import SpotifyException
 from y2s.config import (
     RATE_SPOTIFY_COVER,
     RATE_SPOTIFY_CREATE,
+    RATE_SPOTIFY_LIKE,
     RATE_SPOTIFY_SEARCH,
     RATE_SPOTIFY_WRITE,
     RATE_YANDEX,
@@ -20,6 +21,7 @@ _BASE_DELAYS: dict[str, float] = {
     "spotify_write": RATE_SPOTIFY_WRITE,
     "spotify_create": RATE_SPOTIFY_CREATE,
     "spotify_cover": RATE_SPOTIFY_COVER,
+    "spotify_like": RATE_SPOTIFY_LIKE,
     "yandex": RATE_YANDEX,
 }
 

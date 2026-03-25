@@ -1,11 +1,16 @@
 import logging
 import re
 
+import questionary
 from rapidfuzz import fuzz
 from unidecode import unidecode
 
+from y2s.clients import get_spotify
 from y2s.config import MATCH_AUTO_ALBUM, MATCH_AUTO_ARTIST, MATCH_AUTO_TITLE
+from y2s.display import search_results_table, track_comparison_table
+from y2s.logger import console
 from y2s.models import MatchResult, UnifiedTrack
+from y2s.rate_limiter import spotify_call
 
 logger = logging.getLogger(__name__)
 
@@ -88,3 +93,110 @@ def build_search_query(track: UnifiedTrack) -> str:
     query = f"track:{title} artist:{artist}"
     logger.debug("Search query: %s", query)
     return query
+
+
+def search_spotify(query: str, limit: int = 5) -> list[UnifiedTrack]:
+    sp = get_spotify()
+    results = spotify_call("spotify_search", sp.search, q=query, type="track", limit=limit)
+    tracks = []
+    for item in results["tracks"]["items"]:
+        artists = [a["name"] for a in item["artists"]]
+        album = item["album"]
+        year = None
+        if album.get("release_date"):
+            try:
+                year = int(album["release_date"][:4])
+            except ValueError:
+                pass
+        tracks.append(UnifiedTrack(
+            title=item["name"],
+            artists=artists,
+            album=album["name"],
+            year=year,
+            duration_ms=item["duration_ms"],
+            source="spotify",
+            source_id=item["id"],
+        ))
+    logger.debug("Search '%s' returned %d results", query, len(tracks))
+    return tracks
+
+
+def match_track(yt: UnifiedTrack, mode: str) -> tuple[str | None, MatchResult | None]:
+    """Returns (spotify_id or None, match_result or None)."""
+    query = build_search_query(yt)
+    candidates = search_spotify(query, limit=10)
+
+    if not candidates:
+        console.print(f"  [yellow]Ничего не найдено:[/] {yt.display_string}")
+        return manual_search(yt)
+
+    # Score all candidates, pick best
+    scored = [(c, score_match(yt, c)) for c in candidates]
+    scored.sort(key=lambda x: x[1].score, reverse=True)
+    best_candidate, best_match = scored[0]
+
+    # Auto mode: auto-accept high-confidence matches
+    if mode == "auto" and best_match.auto_accepted:
+        logger.info(
+            "Auto-match %.0f%%: %s -> %s",
+            best_match.score, yt.display_string,
+            best_match.spotify_track.source_id,
+        )
+        console.print(
+            f"  [green][Auto {best_match.score:.0f}%][/] "
+            f"{yt.display_string}"
+        )
+        return best_match.spotify_track.source_id, best_match
+
+    # Show comparison for manual confirmation
+    console.print()
+    console.print(track_comparison_table(best_match))
+
+    accept = questionary.confirm("Принять совпадение?", default=True).ask()
+    if accept is None:  # Ctrl+C
+        raise KeyboardInterrupt
+    if accept:
+        return best_match.spotify_track.source_id, best_match
+
+    return manual_search(yt)
+
+
+def manual_search(yt: UnifiedTrack) -> tuple[str | None, MatchResult | None]:
+    """Let user search manually or skip."""
+    while True:
+        query = questionary.text(
+            "Поисковый запрос (пусто — пропустить):",
+            default=f"{yt.artists[0] if yt.artists else ''} {yt.title}",
+        ).ask()
+
+        if query is None:  # Ctrl+C
+            raise KeyboardInterrupt
+        if not query.strip():
+            console.print("  [yellow]Пропущено[/]")
+            return None, None
+
+        candidates = search_spotify(query, limit=5)
+        if not candidates:
+            console.print("  [yellow]Ничего не найдено. Попробуйте ещё.[/]")
+            continue
+
+        scored = [(c, score_match(yt, c).score) for c in candidates]
+        console.print(search_results_table(scored, source_track=yt))
+
+        choices = [f"{i+1}. {c.display_string}" for i, (c, _) in enumerate(scored)]
+        choices.append("Искать ещё")
+        choices.append("Пропустить")
+
+        answer = questionary.select("Выберите трек:", choices=choices).ask()
+        if answer is None:
+            raise KeyboardInterrupt
+        if answer == "Пропустить":
+            console.print("  [yellow]Пропущено[/]")
+            return None, None
+        if answer == "Искать ещё":
+            continue
+
+        idx = int(answer.split(".")[0]) - 1
+        selected = scored[idx][0]
+        match = score_match(yt, selected)
+        return selected.source_id, match

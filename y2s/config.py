@@ -28,10 +28,11 @@ logger.debug(
 )
 
 # Rate limiting defaults (seconds)
-RATE_SPOTIFY_SEARCH = 3.0
+RATE_SPOTIFY_SEARCH = 1.0
 RATE_SPOTIFY_WRITE = 3.0
 RATE_SPOTIFY_CREATE = 5.0
 RATE_SPOTIFY_COVER = 5.0
+RATE_SPOTIFY_LIKE = 2.0
 RATE_YANDEX = 0.3
 
 # Matching thresholds
